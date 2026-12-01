@@ -1,0 +1,15 @@
+venv/
+.venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+.git/
+.gitignore
+.env
+.env.*
+.reverhost.json
+.vscode/
+.idea/
+*.log
