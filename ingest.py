@@ -2,7 +2,6 @@ import os
 import time
 from dotenv import load_dotenv
 from pypdf import PdfReader
-from fastembed import TextEmbedding
 from pinecone import Pinecone, ServerlessSpec
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
@@ -11,7 +10,8 @@ load_dotenv()
 
 PINECONE_API_KEY = os.getenv("PINECONE_API_KEY")
 PINECONE_INDEX_NAME = os.getenv("PINECONE_INDEX_NAME", "company-bot")
-PDF_PATH = "data/Orion_Knowledge_Base.pdf"
+PDF_PATH = "Data/Orion_Knowledge_Base.pdf"
+EMBED_MODEL = "llama-text-embed-v2"
 
 if not PINECONE_API_KEY:
     raise ValueError("PINECONE_API_KEY .env file mein maujood nahi hai!")
@@ -35,17 +35,33 @@ splitter = RecursiveCharacterTextSplitter(
 chunks = splitter.split_text(full_text)
 print(f"   Total Chunks bane: {len(chunks)}")
 
-print("3. FastEmbed model load ho raha hai (BAAI/bge-small-en-v1.5)...")
-embed_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
-embeddings = list(embed_model.embed(chunks))
+print(f"3. Pinecone se connect ho rahe hain aur embeddings ({EMBED_MODEL}) generate ho rahi hain...")
+pc = Pinecone(api_key=PINECONE_API_KEY)
+
+embeddings = []
+embed_batch_size = 50
+for i in range(0, len(chunks), embed_batch_size):
+    batch_chunks = chunks[i:i + embed_batch_size]
+    res = pc.inference.embed(
+        model=EMBED_MODEL,
+        inputs=batch_chunks,
+        parameters={"input_type": "passage", "truncate": "END"}
+    )
+    embeddings.extend([list(item.values) for item in res.data])
+
 dimension = len(embeddings[0])
 print(f"   Embeddings ban gayi hain! Vector dimension: {dimension}")
 
-print("4. Pinecone se connect ho rahe hain...")
-pc = Pinecone(api_key=PINECONE_API_KEY)
+print("4. Pinecone index check/create ho raha hai...")
+existing_indexes = {idx.name: idx for idx in pc.list_indexes()}
+if PINECONE_INDEX_NAME in existing_indexes:
+    existing_dim = existing_indexes[PINECONE_INDEX_NAME].to_dict().get("dimension")
+    if existing_dim != dimension:
+        print(f"   Purana index '{PINECONE_INDEX_NAME}' ({existing_dim}-dim) delete kar ke {dimension}-dim banaya ja raha hai...")
+        pc.delete_index(PINECONE_INDEX_NAME)
+        time.sleep(2)
+        existing_indexes.pop(PINECONE_INDEX_NAME)
 
-# Check if index exists, create if not
-existing_indexes = [idx.name for idx in pc.list_indexes()]
 if PINECONE_INDEX_NAME not in existing_indexes:
     print(f"   Index '{PINECONE_INDEX_NAME}' create kiya ja raha hai...")
     pc.create_index(
@@ -68,7 +84,7 @@ vectors_to_upsert = []
 for i, (chunk, vector) in enumerate(zip(chunks, embeddings)):
     vectors_to_upsert.append({
         "id": f"chunk_{i}",
-        "values": vector.tolist() if hasattr(vector, "tolist") else list(vector),
+        "values": vector,
         "metadata": {
             "text": chunk,
             "source": "Orion_Knowledge_Base.pdf"

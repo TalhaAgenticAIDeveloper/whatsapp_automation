@@ -3,7 +3,6 @@ import re
 import logging
 from collections import defaultdict
 from dotenv import load_dotenv, dotenv_values
-from fastembed import TextEmbedding
 from pinecone import Pinecone
 from langchain_groq import ChatGroq
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
@@ -15,11 +14,21 @@ logger = logging.getLogger("whatsapp-bot")
 PINECONE_API_KEY = env_vals.get("PINECONE_API_KEY") or os.getenv("PINECONE_API_KEY")
 PINECONE_INDEX_NAME = env_vals.get("PINECONE_INDEX_NAME") or os.getenv("PINECONE_INDEX_NAME", "company-bot")
 GROQ_API_KEY = env_vals.get("GROQ_API_KEY") or os.getenv("GROQ_API_KEY")
+EMBED_MODEL = "llama-text-embed-v2"
 
-# 1. Initialize models
-embed_model = TextEmbedding(model_name="BAAI/bge-small-en-v1.5")
+# 1. Initialize clients
 pc = Pinecone(api_key=PINECONE_API_KEY)
 index = pc.Index(PINECONE_INDEX_NAME)
+
+
+def embed_query(text: str) -> list[float]:
+    """Generates query embedding via Pinecone Inference API (zero local RAM overhead)."""
+    res = pc.inference.embed(
+        model=EMBED_MODEL,
+        inputs=[text],
+        parameters={"input_type": "query", "truncate": "END"},
+    )
+    return list(res.data[0].values)
 
 # Groq LLMs
 llm = ChatGroq(
@@ -241,8 +250,7 @@ def answer_query(user_question: str, user_id: str = "default_user") -> str:
 
     else:
         # Info Agent (Vector DB Search with Strict Relevance Threshold)
-        query_vector = list(embed_model.embed([user_question]))[0]
-        vector_list = query_vector.tolist() if hasattr(query_vector, "tolist") else list(query_vector)
+        vector_list = embed_query(user_question)
 
         results = index.query(
             vector=vector_list,
