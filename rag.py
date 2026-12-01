@@ -254,25 +254,26 @@ def answer_query(user_question: str, user_id: str = "default_user") -> str:
 
         results = index.query(
             vector=vector_list,
-            top_k=4,
+            top_k=6,
             include_metadata=True
         )
 
         context_chunks = []
         best_score = 0.0
+        min_score = 0.12
 
         if results and "matches" in results:
             for match in results["matches"]:
                 score = match.get("score", 0.0)
                 if score > best_score:
                     best_score = score
-                if "metadata" in match and "text" in match["metadata"] and score >= 0.40:
+                if "metadata" in match and "text" in match["metadata"] and score >= min_score:
                     context_chunks.append(match["metadata"]["text"])
 
         logger.info(f"📊 Vector Search: Chunks retrieved = {len(context_chunks)}, Best Score = {best_score:.3f}")
 
-        # Guardrail: If Pinecone found no relevant content (score < 0.40)
-        if not context_chunks or best_score < 0.40:
+        # Guardrail: If Pinecone found no relevant content (score < min_score)
+        if not context_chunks or best_score < min_score:
             apology_prompt = f"""The customer asked: "{user_question}".
 This information is not available in Orion Software & Trading's database.
 In the EXACT SAME language as the customer's message, write a polite 1-sentence apology stating that this information is not available in our records, and advise them to contact the team at *info@orionsofttech.com*.

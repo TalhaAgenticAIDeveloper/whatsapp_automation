@@ -1,4 +1,5 @@
 import os
+import re
 import time
 from dotenv import load_dotenv
 from pypdf import PdfReader
@@ -19,17 +20,23 @@ if not PINECONE_API_KEY:
 print("1. PDF read ki ja rahi hai...")
 reader = PdfReader(PDF_PATH)
 full_text = ""
-for i, page in enumerate(reader.pages):
+header_pattern = re.compile(
+    r"Orion Software & Trading - Company Knowledge Base \| www\.orionsofttech\.com \| info@orionsofttech\.com\s*Page \d+\s*",
+    re.IGNORECASE,
+)
+for page in reader.pages:
     page_text = page.extract_text()
     if page_text:
-        full_text += f"\n--- Page {i+1} ---\n" + page_text
+        cleaned = header_pattern.sub("", page_text).strip()
+        if cleaned:
+            full_text += "\n\n" + cleaned
 
 print(f"   Total Pages: {len(reader.pages)} | Characters: {len(full_text)}")
 
 print("2. Text ko chunks mein split kiya ja raha hai...")
 splitter = RecursiveCharacterTextSplitter(
-    chunk_size=600,
-    chunk_overlap=100,
+    chunk_size=750,
+    chunk_overlap=150,
     separators=["\n\n", "\n", " ", ""]
 )
 chunks = splitter.split_text(full_text)
@@ -75,7 +82,8 @@ if PINECONE_INDEX_NAME not in existing_indexes:
         time.sleep(1)
     print("   Index create ho gaya aur ready hai!")
 else:
-    print(f"   Index '{PINECONE_INDEX_NAME}' pehle se maujood hai.")
+    print(f"   Index '{PINECONE_INDEX_NAME}' pehle se maujood hai. Purane vectors clear kiye ja rahe hain...")
+    pc.Index(PINECONE_INDEX_NAME).delete(delete_all=True)
 
 index = pc.Index(PINECONE_INDEX_NAME)
 
